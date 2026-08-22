@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Exec(flutter pub)",
+      "Exec(dart run)",
+      "Exec(Select-Object)",
+      "Exec(flutter analyze)"
+    ]
+  }
+}
