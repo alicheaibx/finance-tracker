@@ -50,8 +50,46 @@ dart run flutter_native_splash:create
 - `android/app/src/main/res/drawable/FinTrack_Logo_Assets` was removed because
   nested subdirectories inside `res/drawable` break AAPT.
 
+## Known Gradle warning
+
+`android/app/build.gradle.kts` applies `org.jetbrains.kotlin.android`
+explicitly (required for `MainActivity.kt` to compile — without it the app
+installs but crashes on launch with `ClassNotFoundException: MainActivity`).
+This triggers a deprecation warning about migrating to AGP's built-in Kotlin
+support; safe to ignore until Flutter drops support for the legacy plugin,
+see https://docs.flutter.dev/release/breaking-changes/migrate-to-built-in-kotlin.
+
 ## Testing gotcha
 
 `sqflite_common_ffi` uses real async I/O, which never completes inside
 `testWidgets`' fake-async zone. Seed data and call `controller.load()` inside
 `tester.runAsync(...)`, then `pumpWidget`. See `test/widget_test.dart`.
+
+## Release signing
+
+- Keystore: `android/app/upload-keystore.jks` (`.jks` and `android/key.properties`
+  are gitignored).
+- `android/key.properties` holds `storePassword`, `keyPassword`, `keyAlias`,
+  and `storeFile` for the release signing config in `android/app/build.gradle.kts`.
+- Release artifacts:
+  - AAB: `build/app/outputs/bundle/release/app-release.aab`
+  - APK: `build/app/outputs/flutter-apk/app-release.apk`
+
+```powershell
+flutter build appbundle
+flutter build apk --release
+```
+
+## Backup and restore
+
+The `BackupPage` (via the bottom nav) uses `BackupService` to:
+- Export / import records as JSON (`*.json`) through `share_plus` and `file_picker`.
+- Back up / restore the raw SQLite database (`*.db`) through `share_plus` and
+  `file_picker`.
+- Export a PDF summary report (`*.pdf`) of sales, costs, and profits.
+
+## Store submission
+
+- Google Play: upload `app-release.aab` to Play Console and enable Play App
+  Signing (the upload key is `android/app/upload-keystore.jks`).
+- For local/sideload installs, use `app-release.apk`.

@@ -67,4 +67,32 @@ class AppDatabase {
     await _db?.close();
     _db = null;
   }
+
+  /// Writes a consistent snapshot of the live database to [destinationPath].
+  ///
+  /// Uses SQLite's `VACUUM INTO`, which is safe to run against an open
+  /// connection (unlike copying the file directly, which can race with
+  /// pending writes or a not-yet-checkpointed WAL file).
+  Future<void> backupTo(String destinationPath) async {
+    final db = await database;
+    final destination = File(destinationPath);
+    if (destination.existsSync()) await destination.delete();
+    await db.execute('VACUUM INTO ?', [destinationPath]);
+  }
+
+  /// Replaces the live database with the contents of [backupFile].
+  ///
+  /// Closes the current connection first so the file can be safely
+  /// overwritten; the next call to [database] transparently reopens it.
+  Future<void> restoreFrom(File backupFile) async {
+    await close();
+    final path = p.join(await getDatabasesPath(), _fileName);
+    await backupFile.copy(path);
+    // SQLite may have left a WAL/SHM file alongside the old database; drop
+    // them so the restored file isn't mixed with stale write-ahead data.
+    for (final suffix in ['-wal', '-shm', '-journal']) {
+      final sidecar = File('$path$suffix');
+      if (sidecar.existsSync()) await sidecar.delete();
+    }
+  }
 }

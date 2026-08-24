@@ -64,6 +64,8 @@ class StatCard extends StatelessWidget {
               const SizedBox(height: 4),
               Text(
                 caption!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),

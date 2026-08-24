@@ -4,7 +4,13 @@
       "Exec(flutter pub)",
       "Exec(dart run)",
       "Exec(Select-Object)",
-      "Exec(flutter analyze)"
+      "Exec(flutter analyze)",
+      "Exec(Write-Output)",
+      "Exec(Remove-Item)",
+      "Exec(Test-Path)",
+      "Exec(C:\\tools\\jdk\\jdk-17.0.9+9\\bin\\keytool.exe)",
+      "Exec(flutter test)",
+      "Exec(flutter build)"
     ]
   }
 }

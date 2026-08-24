@@ -1,0 +1,259 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
+
+import '../data/backup_service.dart';
+import '../state/finance_controller.dart';
+import '../theme.dart';
+
+/// Export the full dataset (JSON, raw database, or a PDF report) and restore
+/// from a previous JSON or database backup.
+class BackupPage extends StatefulWidget {
+  const BackupPage({super.key});
+
+  @override
+  State<BackupPage> createState() => _BackupPageState();
+}
+
+class _BackupPageState extends State<BackupPage> {
+  final _service = BackupService();
+  bool _busy = false;
+  String? _status;
+
+  Future<void> _run(String label, Future<void> Function() action) async {
+    setState(() {
+      _busy = true;
+      _status = null;
+    });
+    try {
+      await action();
+      if (!mounted) return;
+      setState(() => _status = '$label complete.');
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _status = '$label failed: $error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _share(File file, String text) => SharePlus.instance.share(
+    ShareParams(files: [XFile(file.path)], text: text),
+  );
+
+  Future<void> _exportJson() => _run('Export', () async {
+    final file = await _service.exportJson();
+    await _share(file, 'FinTrack data backup (JSON)');
+  });
+
+  Future<void> _exportDatabase() => _run('Backup', () async {
+    final file = await _service.exportDatabaseFile();
+    await _share(file, 'FinTrack database backup');
+  });
+
+  Future<void> _exportPdf() => _run('PDF export', () async {
+    final file = await _service.exportPdfReport();
+    await _share(file, 'FinTrack sales report');
+  });
+
+  Future<void> _importJson() async {
+    final picked = await FilePicker.pickFile(
+      type: FileType.custom,
+      allowedExtensions: ['json'],
+      dialogTitle: 'Select a FinTrack JSON backup',
+    );
+    if (picked?.path == null) return;
+    if (!await _confirmOverwrite()) return;
+
+    await _run('Import', () async {
+      final count = await _service.importJson(File(picked!.path!));
+      if (!mounted) return;
+      await context.read<FinanceController>().load();
+      setState(() => _status = 'Imported $count record(s) from JSON.');
+    });
+  }
+
+  Future<void> _restoreDatabase() async {
+    final picked = await FilePicker.pickFile(
+      type: FileType.custom,
+      allowedExtensions: ['db'],
+      dialogTitle: 'Select a FinTrack database backup',
+    );
+    if (picked?.path == null) return;
+    if (!await _confirmOverwrite()) return;
+
+    await _run('Restore', () async {
+      await _service.restoreDatabaseFile(File(picked!.path!));
+      if (!mounted) return;
+      await context.read<FinanceController>().load();
+      setState(() => _status = 'Database restored.');
+    });
+  }
+
+  Future<bool> _confirmOverwrite() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Replace all data?'),
+        content: const Text(
+          'This overwrites every product and sale currently stored on this '
+          'device with the contents of the selected file. This cannot be '
+          'undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Replace'),
+          ),
+        ],
+      ),
+    );
+    return confirmed ?? false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+      children: [
+        if (_busy) const LinearProgressIndicator(),
+        if (_status != null) ...[
+          const SizedBox(height: 12),
+          Text(
+            _status!,
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+        const SizedBox(height: 12),
+        _Section(
+          title: 'Back up',
+          subtitle: 'Save a copy of your data to share, print or store safely.',
+          children: [
+            _ActionTile(
+              icon: Icons.data_object,
+              color: AppTheme.revenue,
+              title: 'Export data as JSON',
+              subtitle: 'Full backup you can restore on any device.',
+              onTap: _busy ? null : _exportJson,
+            ),
+            _ActionTile(
+              icon: Icons.storage_outlined,
+              color: AppTheme.cost,
+              title: 'Back up database file',
+              subtitle: 'Exact copy of the on-device SQLite file.',
+              onTap: _busy ? null : _exportDatabase,
+            ),
+            _ActionTile(
+              icon: Icons.picture_as_pdf_outlined,
+              color: AppTheme.loss,
+              title: 'Export sales report as PDF',
+              subtitle: 'Readable summary and full record list for printing.',
+              onTap: _busy ? null : _exportPdf,
+            ),
+          ],
+        ),
+        const SizedBox(height: 20),
+        _Section(
+          title: 'Restore',
+          subtitle: 'Replace everything on this device with a backup file.',
+          children: [
+            _ActionTile(
+              icon: Icons.file_upload_outlined,
+              color: AppTheme.revenue,
+              title: 'Restore from JSON backup',
+              subtitle: 'Pick a .json file exported by FinTrack.',
+              onTap: _busy ? null : _importJson,
+            ),
+            _ActionTile(
+              icon: Icons.settings_backup_restore,
+              color: AppTheme.cost,
+              title: 'Restore database file',
+              subtitle: 'Pick a .db file exported by FinTrack.',
+              onTap: _busy ? null : _restoreDatabase,
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _Section extends StatelessWidget {
+  const _Section({
+    required this.title,
+    required this.subtitle,
+    required this.children,
+  });
+
+  final String title;
+  final String subtitle;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          subtitle,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Card(child: Column(children: children)),
+      ],
+    );
+  }
+}
+
+class _ActionTile extends StatelessWidget {
+  const _ActionTile({
+    required this.icon,
+    required this.color,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final Color color;
+  final String title;
+  final String subtitle;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      onTap: onTap,
+      leading: Container(
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.15),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Icon(icon, color: color),
+      ),
+      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+      subtitle: Text(subtitle),
+      trailing: const Icon(Icons.chevron_right),
+    );
+  }
+}

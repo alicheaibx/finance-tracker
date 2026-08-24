@@ -4,7 +4,12 @@ import 'package:flutter/material.dart';
 class AppTheme {
   const AppTheme._();
 
-  static const seed = Color(0xFF00695C);
+  // Sampled from the FinTrack 3D icon: brushed-gold infinity mark on a
+  // dark bronze backdrop.
+  static const seed = Color(0xFFC9A227);
+  static const brandDark = Color(0xFF2B1D12);
+  static const brandGold = Color(0xFFE8C766);
+
   static const profit = Color(0xFF2E7D32);
   static const loss = Color(0xFFC62828);
   static const cost = Color(0xFFEF6C00);

@@ -1,13 +1,13 @@
 flutter_native_splash:
-  color: "#00695C"
+  color: "#2B1D12"
   image: "assets/app_icons/FinTrack_Splash_Screen.png"
-  color_dark: "#001F1B"
+  color_dark: "#1A110A"
   image_dark: "assets/app_icons/FinTrack_Splash_Screen.png"
   android_12:
     image: "assets/app_icons/FinTrack_Splash_Screen.png"
-    color: "#00695C"
+    color: "#2B1D12"
     image_dark: "assets/app_icons/FinTrack_Splash_Screen.png"
-    color_dark: "#001F1B"
+    color_dark: "#1A110A"
   android: true
-  ios: false
+  ios: true
   web: false

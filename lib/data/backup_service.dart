@@ -1,0 +1,225 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:intl/intl.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:sqflite/sqflite.dart';
+
+import '../utils/formatting.dart';
+import 'app_database.dart';
+import 'sale_repository.dart';
+
+/// Thrown when a file picked for restore isn't a recognizable FinTrack
+/// backup.
+class InvalidBackupException implements Exception {
+  const InvalidBackupException(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// Exports the full dataset as JSON, backs up/restores the raw SQLite file,
+/// and renders a shareable PDF sales report.
+///
+/// JSON and database exports are round-trippable (import replaces all data);
+/// the PDF is a one-way, human-readable report for printing or sharing.
+class BackupService {
+  BackupService({
+    AppDatabase? database,
+    SaleRepository? repository,
+    Future<Directory> Function()? exportDirectory,
+  }) : _database = database ?? AppDatabase.instance,
+       _repository = repository ?? SaleRepository(),
+       _exportDirectory = exportDirectory ?? getTemporaryDirectory;
+
+  final AppDatabase _database;
+  final SaleRepository _repository;
+
+  /// Where generated files are written before sharing. Overridable in tests
+  /// to avoid depending on the `path_provider` platform channel.
+  final Future<Directory> Function() _exportDirectory;
+
+  static const _schemaVersion = 1;
+
+  Future<Database> get _db => _database.database;
+
+  Future<Directory> get _exportDir async {
+    final dir = await _exportDirectory();
+    final exportDir = Directory(p.join(dir.path, 'exports'));
+    if (!exportDir.existsSync()) {
+      exportDir.createSync(recursive: true);
+    }
+    return exportDir;
+  }
+
+  String _timestamp() => DateFormat('yyyyMMdd_HHmmss').format(DateTime.now());
+
+  // ---- JSON backup/restore ----
+
+  /// Writes every product and sale to a timestamped `.json` file and returns
+  /// it, ready to share.
+  Future<File> exportJson() async {
+    final db = await _db;
+    final products = await db.query('products');
+    final sales = await db.query('sales');
+    final payload = {
+      'app': 'finance_tracker',
+      'schemaVersion': _schemaVersion,
+      'exportedAt': DateTime.now().toIso8601String(),
+      'products': products,
+      'sales': sales,
+    };
+    final file = File(
+      p.join((await _exportDir).path, 'fintrack_backup_${_timestamp()}.json'),
+    );
+    return file.writeAsString(
+      const JsonEncoder.withIndent('  ').convert(payload),
+    );
+  }
+
+  /// Replaces all products and sales with the contents of [file].
+  ///
+  /// Returns the number of sale records imported. Throws
+  /// [InvalidBackupException] if [file] isn't a FinTrack JSON backup.
+  Future<int> importJson(File file) async {
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(await file.readAsString());
+    } on FormatException {
+      throw const InvalidBackupException('That file is not valid JSON.');
+    }
+    if (decoded is! Map || decoded['sales'] is! List) {
+      throw const InvalidBackupException('Not a FinTrack backup file.');
+    }
+
+    final products = (decoded['products'] as List? ?? [])
+        .cast<Map<String, Object?>>();
+    final sales = (decoded['sales'] as List).cast<Map<String, Object?>>();
+
+    final db = await _db;
+    await db.transaction((txn) async {
+      await txn.delete('sales');
+      await txn.delete('products');
+      for (final product in products) {
+        await txn.insert('products', {
+          'name': product['name'],
+          'default_cost': product['default_cost'] ?? 0,
+          'default_price': product['default_price'] ?? 0,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+      for (final sale in sales) {
+        await txn.insert('sales', {
+          'product_name': sale['product_name'],
+          'quantity': sale['quantity'],
+          'unit_cost': sale['unit_cost'],
+          'unit_price': sale['unit_price'],
+          'sold_at': sale['sold_at'],
+          'note': sale['note'],
+        });
+      }
+    });
+    return sales.length;
+  }
+
+  // ---- Raw database backup/restore ----
+
+  /// Writes a consistent snapshot of the live database to a timestamped
+  /// `.db` file and returns it, ready to share.
+  Future<File> exportDatabaseFile() async {
+    final path = p.join(
+      (await _exportDir).path,
+      'fintrack_backup_${_timestamp()}.db',
+    );
+    await _database.backupTo(path);
+    return File(path);
+  }
+
+  /// Replaces the live database with [file]. The caller must reload any
+  /// state (e.g. `FinanceController.load()`) afterwards.
+  Future<void> restoreDatabaseFile(File file) async {
+    if (!await file.exists()) {
+      throw const InvalidBackupException('That file could not be found.');
+    }
+    await _database.restoreFrom(file);
+  }
+
+  // ---- PDF report (export only) ----
+
+  /// Renders a sales report (totals + every record) to a timestamped `.pdf`
+  /// file and returns it, ready to share or print.
+  Future<File> exportPdfReport() async {
+    final totals = await _repository.totals();
+    final sales = await _repository.sales();
+    final doc = pw.Document();
+
+    doc.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        header: (context) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Text(
+              'FinTrack Sales Report',
+              style: pw.TextStyle(
+                fontSize: 20,
+                fontWeight: pw.FontWeight.bold,
+              ),
+            ),
+            pw.Text(
+              'Generated ${formatDateTime(DateTime.now())}',
+              style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey700),
+            ),
+            pw.SizedBox(height: 16),
+          ],
+        ),
+        build: (context) => [
+          pw.TableHelper.fromTextArray(
+            headers: ['Sales', 'Costs', 'Profit', 'Margin'],
+            data: [
+              [
+                formatMoney(totals.revenue),
+                formatMoney(totals.cost),
+                formatMoney(totals.profit),
+                formatPercent(totals.margin),
+              ],
+            ],
+            headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+            cellAlignment: pw.Alignment.centerLeft,
+          ),
+          pw.SizedBox(height: 24),
+          pw.Text(
+            'All records (${sales.length})',
+            style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold),
+          ),
+          pw.SizedBox(height: 8),
+          pw.TableHelper.fromTextArray(
+            headers: ['Date', 'Product', 'Qty', 'Cost', 'Price', 'Profit'],
+            data: [
+              for (final sale in sales)
+                [
+                  formatDate(sale.soldAt),
+                  sale.productName,
+                  '${sale.quantity}',
+                  formatMoney(sale.unitCost),
+                  formatMoney(sale.unitPrice),
+                  formatSignedMoney(sale.profit),
+                ],
+            ],
+            headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+            cellStyle: const pw.TextStyle(fontSize: 9),
+            cellAlignment: pw.Alignment.centerLeft,
+          ),
+        ],
+      ),
+    );
+
+    final file = File(
+      p.join((await _exportDir).path, 'fintrack_report_${_timestamp()}.pdf'),
+    );
+    return file.writeAsBytes(await doc.save());
+  }
+}

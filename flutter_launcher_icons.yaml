@@ -1,9 +1,9 @@
 flutter_launcher_icons:
   android: true
-  ios: false
+  ios: true
   remove_alpha_ios: true
   image_path: "assets/app_icons/FinTrack_3D_Icon.png"
-  adaptive_icon_background: "#FFFFFF"
+  adaptive_icon_background: "#2B1D12"
   adaptive_icon_foreground: "assets/app_icons/FinTrack_3D_Icon.png"
   min_sdk_android: 21
   web:

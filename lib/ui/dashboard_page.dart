@@ -53,7 +53,7 @@ class DashboardPage extends StatelessWidget {
             physics: const NeverScrollableScrollPhysics(),
             mainAxisSpacing: 12,
             crossAxisSpacing: 12,
-            childAspectRatio: 1.45,
+            childAspectRatio: 1.3,
             children: [
               StatCard(
                 label: 'Sales',
@@ -110,13 +110,10 @@ class _TotalProfitCard extends StatelessWidget {
     return Card(
       child: Container(
         decoration: BoxDecoration(
-          gradient: LinearGradient(
+          gradient: const LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [
-              AppTheme.seed,
-              AppTheme.seed.withValues(alpha: 0.75),
-            ],
+            colors: [AppTheme.brandDark, AppTheme.seed],
           ),
         ),
         padding: const EdgeInsets.all(24),
