@@ -10,7 +10,7 @@ class AppDatabase {
   static final AppDatabase instance = AppDatabase._();
 
   static const _fileName = 'finance_tracker.db';
-  static const _version = 1;
+  static const _version = 2;
 
   Database? _db;
 
@@ -32,6 +32,11 @@ class AppDatabase {
       version: _version,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: (db, version) => createSchema(db),
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await _createExpensesTable(db);
+        }
+      },
     );
   }
 
@@ -57,6 +62,20 @@ class AppDatabase {
     ''');
     await db.execute('CREATE INDEX idx_sales_sold_at ON sales (sold_at)');
     await db.execute('CREATE INDEX idx_sales_product ON sales (product_name)');
+    await _createExpensesTable(db);
+  }
+
+  static Future<void> _createExpensesTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS expenses (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT NOT NULL,
+        amount REAL NOT NULL CHECK (amount >= 0),
+        spent_at INTEGER NOT NULL,
+        note TEXT
+      )
+    ''');
+    await db.execute('CREATE INDEX IF NOT EXISTS idx_expenses_spent_at ON expenses (spent_at)');
   }
 
   /// Used by tests to point the singleton at an in-memory database.

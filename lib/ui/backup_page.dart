@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 import '../data/backup_service.dart';
 import '../state/finance_controller.dart';
 import '../theme.dart';
+import '../utils/formatting.dart';
 
 /// Export the full dataset (JSON, raw database, or a PDF report) and restore
 /// from a previous JSON or database backup.
@@ -54,10 +55,17 @@ class _BackupPageState extends State<BackupPage> {
     await _share(file, 'FinTrack database backup');
   });
 
-  Future<void> _exportPdf() => _run('PDF export', () async {
-    final file = await _service.exportPdfReport();
-    await _share(file, 'FinTrack sales report');
-  });
+  Future<void> _exportPdf() async {
+    final scope = await _showPdfScopeDialog(context);
+    if (scope == null) return;
+    await _run('PDF export', () async {
+      final file = await _service.exportPdfReport(
+        start: scope.start,
+        end: scope.end,
+      );
+      await _share(file, 'FinTrack sales report');
+    });
+  }
 
   Future<void> _importJson() async {
     final picked = await FilePicker.pickFile(
@@ -156,7 +164,8 @@ class _BackupPageState extends State<BackupPage> {
               icon: Icons.picture_as_pdf_outlined,
               color: AppTheme.loss,
               title: 'Export sales report as PDF',
-              subtitle: 'Readable summary and full record list for printing.',
+              subtitle:
+                  'All, one day, one month, one year, or a custom date range.',
               onTap: _busy ? null : _exportPdf,
             ),
           ],
@@ -254,6 +263,280 @@ class _ActionTile extends StatelessWidget {
       title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
       subtitle: Text(subtitle),
       trailing: const Icon(Icons.chevron_right),
+    );
+  }
+}
+
+class _ScopeTile extends StatelessWidget {
+  const _ScopeTile({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      onTap: onTap,
+      leading: Icon(
+        selected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+      ),
+      title: Text(label),
+    );
+  }
+}
+
+class _PdfScope {
+  const _PdfScope({this.start, this.end});
+  final DateTime? start;
+  final DateTime? end;
+}
+
+enum _ScopeType { all, day, month, year, custom }
+
+Future<_PdfScope?> _showPdfScopeDialog(BuildContext context) async {
+  return showDialog<_PdfScope>(
+    context: context,
+    builder: (context) => const _PdfScopeDialog(),
+  );
+}
+
+class _PdfScopeDialog extends StatefulWidget {
+  const _PdfScopeDialog();
+
+  @override
+  State<_PdfScopeDialog> createState() => _PdfScopeDialogState();
+}
+
+class _PdfScopeDialogState extends State<_PdfScopeDialog> {
+  _ScopeType _type = _ScopeType.all;
+  DateTime? _day;
+  int _month = DateTime.now().month;
+  int _year = DateTime.now().year;
+  DateTime? _customStart;
+  DateTime? _customEnd;
+
+  int get _minYear => _year - 10;
+  int get _maxYear => _year + 10;
+
+  Future<void> _pickDay() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: now,
+      firstDate: DateTime(_minYear, 1, 1),
+      lastDate: DateTime(_maxYear, 12, 31),
+    );
+    if (picked != null) setState(() => _day = picked);
+  }
+
+  Future<void> _pickStart() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _customStart ?? now,
+      firstDate: DateTime(_minYear, 1, 1),
+      lastDate: DateTime(_maxYear, 12, 31),
+    );
+    if (picked != null) setState(() => _customStart = picked);
+  }
+
+  Future<void> _pickEnd() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _customEnd ?? now,
+      firstDate: DateTime(_minYear, 1, 1),
+      lastDate: DateTime(_maxYear, 12, 31),
+    );
+    if (picked != null) setState(() => _customEnd = picked);
+  }
+
+  _PdfScope? _buildScope() {
+    switch (_type) {
+      case _ScopeType.all:
+        return const _PdfScope();
+      case _ScopeType.day:
+        if (_day == null) return null;
+        final start = DateTime(_day!.year, _day!.month, _day!.day);
+        return _PdfScope(start: start, end: start.add(const Duration(days: 1)));
+      case _ScopeType.month:
+        final start = DateTime(_year, _month, 1);
+        final end = DateTime(_year, _month + 1, 1);
+        return _PdfScope(start: start, end: end);
+      case _ScopeType.year:
+        final start = DateTime(_year, 1, 1);
+        final end = DateTime(_year + 1, 1, 1);
+        return _PdfScope(start: start, end: end);
+      case _ScopeType.custom:
+        if (_customStart == null || _customEnd == null) return null;
+        if (_customStart!.isAfter(_customEnd!)) return null;
+        final start = DateTime(
+          _customStart!.year,
+          _customStart!.month,
+          _customStart!.day,
+        );
+        final end = DateTime(
+          _customEnd!.year,
+          _customEnd!.month,
+          _customEnd!.day + 1,
+        );
+        return _PdfScope(start: start, end: end);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final years = List.generate(21, (i) => _year - 10 + i);
+    final months = List.generate(12, (i) => i + 1);
+
+    Widget picker = const SizedBox.shrink();
+    switch (_type) {
+      case _ScopeType.day:
+        picker = OutlinedButton.icon(
+          onPressed: _pickDay,
+          icon: const Icon(Icons.calendar_today),
+          label: Text(
+            _day == null ? 'Select a day' : formatDate(_day!),
+          ),
+        );
+      case _ScopeType.month:
+        picker = Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Month', style: TextStyle(fontSize: 12)),
+                  DropdownButton<int>(
+                    value: _month,
+                    isExpanded: true,
+                    items: [
+                      for (final m in months)
+                        DropdownMenuItem(value: m, child: Text(m.toString())),
+                    ],
+                    onChanged: (v) => setState(() => _month = v ?? _month),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Year', style: TextStyle(fontSize: 12)),
+                  DropdownButton<int>(
+                    value: _year,
+                    isExpanded: true,
+                    items: [
+                      for (final y in years)
+                        DropdownMenuItem(value: y, child: Text(y.toString())),
+                    ],
+                    onChanged: (v) => setState(() => _year = v ?? _year),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+      case _ScopeType.year:
+        picker = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Year', style: TextStyle(fontSize: 12)),
+            DropdownButton<int>(
+              value: _year,
+              isExpanded: true,
+              items: [
+                for (final y in years)
+                  DropdownMenuItem(value: y, child: Text(y.toString())),
+              ],
+              onChanged: (v) => setState(() => _year = v ?? _year),
+            ),
+          ],
+        );
+      case _ScopeType.custom:
+        picker = Column(
+          children: [
+            OutlinedButton.icon(
+              onPressed: _pickStart,
+              icon: const Icon(Icons.calendar_today),
+              label: Text(
+                _customStart == null
+                    ? 'Select start date'
+                    : 'Start: ${formatDate(_customStart!)}',
+              ),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: _pickEnd,
+              icon: const Icon(Icons.calendar_today),
+              label: Text(
+                _customEnd == null
+                    ? 'Select end date'
+                    : 'End: ${formatDate(_customEnd!)}',
+              ),
+            ),
+          ],
+        );
+      case _ScopeType.all:
+        picker = const SizedBox.shrink();
+    }
+
+    return AlertDialog(
+      title: const Text('PDF report scope'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _ScopeTile(
+              label: 'All records',
+              selected: _type == _ScopeType.all,
+              onTap: () => setState(() => _type = _ScopeType.all),
+            ),
+            _ScopeTile(
+              label: 'Specific day',
+              selected: _type == _ScopeType.day,
+              onTap: () => setState(() => _type = _ScopeType.day),
+            ),
+            _ScopeTile(
+              label: 'Specific month',
+              selected: _type == _ScopeType.month,
+              onTap: () => setState(() => _type = _ScopeType.month),
+            ),
+            _ScopeTile(
+              label: 'Specific year',
+              selected: _type == _ScopeType.year,
+              onTap: () => setState(() => _type = _ScopeType.year),
+            ),
+            _ScopeTile(
+              label: 'Custom date range',
+              selected: _type == _ScopeType.custom,
+              onTap: () => setState(() => _type = _ScopeType.custom),
+            ),
+            const SizedBox(height: 16),
+            picker,
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final scope = _buildScope();
+            if (scope != null) Navigator.pop(context, scope);
+          },
+          child: const Text('Export'),
+        ),
+      ],
     );
   }
 }

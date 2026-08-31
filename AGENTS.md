@@ -65,6 +65,31 @@ see https://docs.flutter.dev/release/breaking-changes/migrate-to-built-in-kotlin
 `testWidgets`' fake-async zone. Seed data and call `controller.load()` inside
 `tester.runAsync(...)`, then `pumpWidget`. See `test/widget_test.dart`.
 
+## Expense tracking
+
+- `Expense` model in `lib/models/expense.dart`.
+- `ExpenseRepository` in `lib/data/expense_repository.dart` handles CRUD and
+  period totals.
+- Expenses are stored in the `expenses` table and are included in:
+  - All-time and period profit (`revenue - cost - expenses`)
+  - Dashboard `Expenses` card
+  - Records list (grouped by day alongside sales)
+  - JSON backup/restore and PDF export
+- Add sales and expenses from the unified `RecordFormPage`, opened by the FAB
+  and the Records page `+` button; switch between them with the dropdown in the
+  app-bar title.
+
+## Arabic PDF support
+
+PDF exports include Arabic labels alongside English labels. The app bundles
+`Amiri-Regular.ttf` as `assets/fonts/arabic.ttf` and uses the `pdf_text_shaper`
+package (HarfBuzz) to shape Arabic text. This produces correct right-to-left,
+joined Arabic in the PDF, including mixed Arabic/English/numbers.
+
+HarfBuzz is built as a native asset using the Android NDK for APK/AAB builds.
+Running `flutter test` on Windows additionally needs a Windows C compiler
+(`gcc`/`clang`), which is not installed on this machine.
+
 ## Release signing
 
 - Keystore: `android/app/upload-keystore.jks` (`.jks` and `android/key.properties`

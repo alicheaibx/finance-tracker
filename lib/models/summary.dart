@@ -10,33 +10,52 @@ enum Period {
   final String label;
 }
 
-/// Aggregated revenue/cost/profit over a time range or bucket.
+/// Aggregated revenue/cost/expenses/profit over a time range or bucket.
 class Totals {
   const Totals({
     this.revenue = 0,
     this.cost = 0,
+    this.expenses = 0,
     this.units = 0,
     this.records = 0,
   });
 
   final double revenue;
   final double cost;
+  final double expenses;
   final int units;
   final int records;
 
-  double get profit => revenue - cost;
+  double get profit => revenue - cost - expenses;
 
   /// Profit as a percentage of revenue. Null when nothing was sold.
   double? get margin => revenue == 0 ? null : profit / revenue * 100;
 
-  bool get isEmpty => records == 0;
+  bool get isEmpty => records == 0 && expenses == 0;
 
   factory Totals.fromMap(Map<String, Object?> map) {
     return Totals(
       revenue: (map['revenue'] as num?)?.toDouble() ?? 0,
       cost: (map['cost'] as num?)?.toDouble() ?? 0,
+      expenses: (map['expenses'] as num?)?.toDouble() ?? 0,
       units: (map['units'] as num?)?.toInt() ?? 0,
       records: (map['records'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  Totals copyWith({
+    double? revenue,
+    double? cost,
+    double? expenses,
+    int? units,
+    int? records,
+  }) {
+    return Totals(
+      revenue: revenue ?? this.revenue,
+      cost: cost ?? this.cost,
+      expenses: expenses ?? this.expenses,
+      units: units ?? this.units,
+      records: records ?? this.records,
     );
   }
 }
@@ -86,6 +105,15 @@ class PeriodBucket {
       start: parseKey(key, period),
       period: period,
       totals: Totals.fromMap(map),
+    );
+  }
+
+  PeriodBucket copyWith({Totals? totals}) {
+    return PeriodBucket(
+      key: key,
+      start: start,
+      period: period,
+      totals: totals ?? this.totals,
     );
   }
 }

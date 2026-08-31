@@ -69,6 +69,12 @@ class DashboardPage extends StatelessWidget {
                 color: AppTheme.cost,
               ),
               StatCard(
+                label: 'Expenses',
+                value: formatMoney(totals.expenses),
+                icon: Icons.money_off_outlined,
+                color: AppTheme.loss,
+              ),
+              StatCard(
                 label: 'Profit',
                 value: formatMoney(totals.profit),
                 icon: Icons.savings_outlined,
@@ -151,6 +157,8 @@ class _TotalProfitCard extends StatelessWidget {
                 _MiniStat(label: 'Sales', value: formatMoney(totals.revenue)),
                 const SizedBox(width: 24),
                 _MiniStat(label: 'Costs', value: formatMoney(totals.cost)),
+                const SizedBox(width: 24),
+                _MiniStat(label: 'Expenses', value: formatMoney(totals.expenses)),
                 const SizedBox(width: 24),
                 _MiniStat(label: 'Margin', value: formatPercent(totals.margin)),
               ],

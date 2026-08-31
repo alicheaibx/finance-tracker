@@ -9,10 +9,14 @@ import '../utils/formatting.dart';
 
 /// Add or edit a product record. Cost and sold price are captured per unit and
 /// the profit preview updates live as you type.
+///
+/// Set [useScaffold] to `false` when embedding this form inside another page
+/// (e.g. [RecordFormPage]) so it does not create its own app bar.
 class SaleFormPage extends StatefulWidget {
-  const SaleFormPage({super.key, this.existing});
+  const SaleFormPage({super.key, this.existing, this.useScaffold = true});
 
   final SaleRecord? existing;
+  final bool useScaffold;
 
   bool get isEditing => existing != null;
 
@@ -126,11 +130,7 @@ class _SaleFormPageState extends State<SaleFormPage> {
   @override
   Widget build(BuildContext context) {
     final suggestions = context.watch<FinanceController>().suggestions;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.isEditing ? 'Edit record' : 'Add product record'),
-      ),
-      body: Form(
+    final form = Form(
         key: _formKey,
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
@@ -258,7 +258,15 @@ class _SaleFormPageState extends State<SaleFormPage> {
             ),
           ],
         ),
+      );
+
+    if (!widget.useScaffold) return form;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.isEditing ? 'Edit record' : 'Add product record'),
       ),
+      body: form,
     );
   }
 }

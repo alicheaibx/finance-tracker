@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 
 import 'backup_page.dart';
 import 'dashboard_page.dart';
+import 'record_form_page.dart';
 import 'records_page.dart';
-import 'sale_form_page.dart';
 
 /// Bottom-navigation shell holding the dashboard, records list and backup page.
 class HomeShell extends StatefulWidget {
@@ -31,7 +31,7 @@ class _HomeShellState extends State<HomeShell> {
           : FloatingActionButton.extended(
               onPressed: () => Navigator.push(
                 context,
-                MaterialPageRoute(builder: (_) => const SaleFormPage()),
+                MaterialPageRoute(builder: (_) => const RecordFormPage()),
               ),
               icon: const Icon(Icons.add),
               label: const Text('Add record'),
