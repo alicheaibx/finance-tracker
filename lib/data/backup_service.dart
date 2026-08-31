@@ -7,7 +7,6 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
-import 'package:pdf_text_shaper/pdf_text_shaper.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../utils/formatting.dart';
@@ -53,15 +52,15 @@ class BackupService {
 
   Future<Database> get _db => _database.database;
 
-  /// Load the Arabic font for PDF generation. The font is shaped with
-  /// HarfBuzz so Arabic joins and renders correctly.
-  Future<ShapedFont?> _loadArabicFont() async {
+  /// Load the Arabic/Latin font used for PDF generation. The PDF package's
+  /// built-in Arabic shaping is enabled by the `use_arabic` compile-time
+  /// define and renders correctly when `textDirection: rtl` is used.
+  Future<pw.Font?> _loadArabicFont() async {
     try {
       final fontData = await rootBundle.load('assets/fonts/arabic.ttf');
-      final bytes = fontData.buffer.asUint8List();
-      return ShapedFont.fromBytes(bytes, name: 'Arabic');
+      return pw.Font.ttf(fontData);
     } catch (e) {
-      // Font not available in tests; the fallback uses plain pw.Text.
+      // Font not available in tests; fall back to default font
       return null;
     }
   }
@@ -181,203 +180,167 @@ class BackupService {
 
   // ---- PDF report (export only) ----
 
-  pw.Widget _pdfText(
-    String text, {
-    required ShapedFont? font,
-    required double fontSize,
-    pw.Alignment align = pw.Alignment.centerLeft,
-    PdfColor? color,
-  }) {
-    final child = font != null
-        ? ShapedText(
-            text,
-            style: ShapedTextStyle(
-              font: font,
-              fontSize: fontSize,
-              color: color ?? PdfColors.black,
-            ),
-          )
-        : pw.Text(
-            text,
-            style: pw.TextStyle(fontSize: fontSize, color: color),
-          );
-    return pw.Align(alignment: align, child: child);
-  }
-
-  List<pw.TableRow> _pdfTableRows({
-    required ShapedFont? font,
-    required List<String> headers,
-    required List<List<String>> rows,
-    required double fontSize,
-  }) {
-    pw.Widget cell(String text) => pw.Padding(
-          padding: const pw.EdgeInsets.all(4),
-          child: _pdfText(
-            text,
-            font: font,
-            fontSize: fontSize,
-            align: pw.Alignment.centerRight,
-          ),
-        );
-
-    return [
-      pw.TableRow(
-        children: [
-          for (final h in headers)
-            pw.Padding(
-              padding: const pw.EdgeInsets.all(4),
-              child: _pdfText(
-                h,
-                font: font,
-                fontSize: fontSize,
-                align: pw.Alignment.centerRight,
-              ),
-            ),
-        ],
-      ),
-      for (final row in rows)
-        pw.TableRow(
-          children: [for (final v in row) cell(v)],
-        ),
-    ];
-  }
-
   /// Renders a sales and expenses report to a timestamped `.pdf` file and
   /// returns it, ready to share or print.
   ///
   /// Optionally filter by date range using [start] and [end].
-  /// Arabic text is shaped with HarfBuzz for correct joining.
+  /// Arabic text is rendered right-to-left and joined by the `pdf` package
+  /// when the app is built with `--dart-define=use_arabic=true`.
   Future<File> exportPdfReport({DateTime? start, DateTime? end}) async {
     final arabicFont = await _loadArabicFont();
-    try {
-      final salesTotals = await _repository.totals(start: start, end: end);
-      final expensesTotal = await _expenseRepository.totalExpenses(
-        start: start,
-        end: end,
-      );
-      final totals = salesTotals.copyWith(expenses: expensesTotal);
-      final sales = await _repository.sales(start: start, end: end);
-      final expenses = await _expenseRepository.expenses(start: start, end: end);
-      final doc = pw.Document();
+    final salesTotals = await _repository.totals(start: start, end: end);
+    final expensesTotal = await _expenseRepository.totalExpenses(
+      start: start,
+      end: end,
+    );
+    final totals = salesTotals.copyWith(expenses: expensesTotal);
+    final sales = await _repository.sales(start: start, end: end);
+    final expenses = await _expenseRepository.expenses(start: start, end: end);
+    final doc = pw.Document();
 
-      final tableBorder = pw.TableBorder.all(width: 0.5);
+    const textDir = pw.TextDirection.rtl;
 
-      final totalRows = _pdfTableRows(
-        font: arabicFont,
-        headers: [
-          'Sales / المبيعات',
-          'Costs / التكاليف',
-          'Expenses / المصروفات',
-          'Profit / الربح',
-          'Margin / الهامش',
-        ],
-        rows: [
-          [
-            formatMoney(totals.revenue),
-            formatMoney(totals.cost),
-            formatMoney(totals.expenses),
-            formatMoney(totals.profit),
-            formatPercent(totals.margin),
-          ],
-        ],
-        fontSize: 10,
-      );
-
-      final saleRows = _pdfTableRows(
-        font: arabicFont,
-        headers: [
-          'Date / التاريخ',
-          'Product / المنتج',
-          'Qty / الكمية',
-          'Cost / التكلفة',
-          'Price / السعر',
-          'Profit / الربح',
-        ],
-        rows: [
-          for (final sale in sales)
-            [
-              formatDate(sale.soldAt),
-              sale.productName,
-              '${sale.quantity}',
-              formatMoney(sale.unitCost),
-              formatMoney(sale.unitPrice),
-              formatSignedMoney(sale.profit),
-            ],
-        ],
-        fontSize: 9,
-      );
-
-      final expenseRows = _pdfTableRows(
-        font: arabicFont,
-        headers: [
-          'Date / التاريخ',
-          'Title / العنوان',
-          'Amount / المبلغ',
-        ],
-        rows: [
-          for (final expense in expenses)
-            [
-              formatDate(expense.spentAt),
-              expense.title,
-              formatMoney(expense.amount),
-            ],
-        ],
-        fontSize: 9,
-      );
-
-      doc.addPage(
-        pw.MultiPage(
-          pageFormat: PdfPageFormat.a4,
-          header: (context) => pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.end,
-            children: [
-              _pdfText(
-                'FinTrack Sales & Expenses Report / تقرير المبيعات والمصروفات',
-                font: arabicFont,
+    doc.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        textDirection: textDir,
+        header: (context) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.end,
+          children: [
+            pw.Text(
+              'FinTrack Sales & Expenses Report / تقرير المبيعات والمصروفات',
+              textAlign: pw.TextAlign.right,
+              textDirection: textDir,
+              style: pw.TextStyle(
                 fontSize: 20,
-                align: pw.Alignment.centerRight,
-              ),
-              _pdfText(
-                'Generated ${formatDateTime(DateTime.now())} / '
-                'تم التوليد ${formatDateTime(DateTime.now())}',
+                fontWeight: pw.FontWeight.bold,
                 font: arabicFont,
-                fontSize: 10,
-                align: pw.Alignment.centerRight,
-                color: PdfColors.grey700,
               ),
-              pw.SizedBox(height: 16),
-            ],
-          ),
-          build: (context) => [
-            pw.Table(border: tableBorder, children: totalRows),
-            pw.SizedBox(height: 24),
-            _pdfText(
-              'Sales (${sales.length}) / المبيعات (${sales.length})',
-              font: arabicFont,
-              fontSize: 14,
-              align: pw.Alignment.centerRight,
             ),
-            pw.SizedBox(height: 8),
-            pw.Table(border: tableBorder, children: saleRows),
-            pw.SizedBox(height: 24),
-            _pdfText(
-              'Expenses (${expenses.length}) / المصروفات (${expenses.length})',
-              font: arabicFont,
-              fontSize: 14,
-              align: pw.Alignment.centerRight,
+            pw.Text(
+              'Generated ${formatDateTime(DateTime.now())} / '
+              'تم التوليد ${formatDateTime(DateTime.now())}',
+              textAlign: pw.TextAlign.right,
+              textDirection: textDir,
+              style: pw.TextStyle(
+                fontSize: 10,
+                color: PdfColors.grey700,
+                font: arabicFont,
+              ),
             ),
-            pw.SizedBox(height: 8),
-            pw.Table(border: tableBorder, children: expenseRows),
+            pw.SizedBox(height: 16),
           ],
         ),
-      );
+        build: (context) => [
+          pw.TableHelper.fromTextArray(
+            headers: [
+              'Sales / المبيعات',
+              'Costs / التكاليف',
+              'Expenses / المصروفات',
+              'Profit / الربح',
+              'Margin / الهامش',
+            ],
+            data: [
+              [
+                formatMoney(totals.revenue),
+                formatMoney(totals.cost),
+                formatMoney(totals.expenses),
+                formatMoney(totals.profit),
+                formatPercent(totals.margin),
+              ],
+            ],
+            headerStyle: pw.TextStyle(
+              fontWeight: pw.FontWeight.bold,
+              font: arabicFont,
+            ),
+            cellStyle: pw.TextStyle(font: arabicFont),
+            cellAlignment: pw.Alignment.centerRight,
+            headerDirection: textDir,
+            tableDirection: textDir,
+          ),
+          pw.SizedBox(height: 24),
+          pw.Text(
+            'Sales (${sales.length}) / المبيعات (${sales.length})',
+            textAlign: pw.TextAlign.right,
+            textDirection: textDir,
+            style: pw.TextStyle(
+              fontSize: 14,
+              fontWeight: pw.FontWeight.bold,
+              font: arabicFont,
+            ),
+          ),
+          pw.SizedBox(height: 8),
+          pw.TableHelper.fromTextArray(
+            headers: [
+              'Date / التاريخ',
+              'Product / المنتج',
+              'Qty / الكمية',
+              'Cost / التكلفة',
+              'Price / السعر',
+              'Profit / الربح',
+            ],
+            data: [
+              for (final sale in sales)
+                [
+                  formatDate(sale.soldAt),
+                  sale.productName,
+                  '${sale.quantity}',
+                  formatMoney(sale.unitCost),
+                  formatMoney(sale.unitPrice),
+                  formatSignedMoney(sale.profit),
+                ],
+            ],
+            headerStyle: pw.TextStyle(
+              fontWeight: pw.FontWeight.bold,
+              font: arabicFont,
+            ),
+            cellStyle: pw.TextStyle(fontSize: 9, font: arabicFont),
+            cellAlignment: pw.Alignment.centerRight,
+            headerDirection: textDir,
+            tableDirection: textDir,
+          ),
+          pw.SizedBox(height: 24),
+          pw.Text(
+            'Expenses (${expenses.length}) / المصروفات (${expenses.length})',
+            textAlign: pw.TextAlign.right,
+            textDirection: textDir,
+            style: pw.TextStyle(
+              fontSize: 14,
+              fontWeight: pw.FontWeight.bold,
+              font: arabicFont,
+            ),
+          ),
+          pw.SizedBox(height: 8),
+          pw.TableHelper.fromTextArray(
+            headers: [
+              'Date / التاريخ',
+              'Title / العنوان',
+              'Amount / المبلغ',
+            ],
+            data: [
+              for (final expense in expenses)
+                [
+                  formatDate(expense.spentAt),
+                  expense.title,
+                  formatMoney(expense.amount),
+                ],
+            ],
+            headerStyle: pw.TextStyle(
+              fontWeight: pw.FontWeight.bold,
+              font: arabicFont,
+            ),
+            cellStyle: pw.TextStyle(fontSize: 9, font: arabicFont),
+            cellAlignment: pw.Alignment.centerRight,
+            headerDirection: textDir,
+            tableDirection: textDir,
+          ),
+        ],
+      ),
+    );
 
-      final file = File(
-        p.join((await _exportDir).path, 'fintrack_report_${_timestamp()}.pdf'),
-      );
-      return await file.writeAsBytes(await doc.save());
-    } finally {
-      arabicFont?.dispose();
-    }
+    final file = File(
+      p.join((await _exportDir).path, 'fintrack_report_${_timestamp()}.pdf'),
+    );
+    return file.writeAsBytes(await doc.save());
   }
 }

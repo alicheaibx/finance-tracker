@@ -82,13 +82,18 @@ see https://docs.flutter.dev/release/breaking-changes/migrate-to-built-in-kotlin
 ## Arabic PDF support
 
 PDF exports include Arabic labels alongside English labels. The app bundles
-`Amiri-Regular.ttf` as `assets/fonts/arabic.ttf` and uses the `pdf_text_shaper`
-package (HarfBuzz) to shape Arabic text. This produces correct right-to-left,
-joined Arabic in the PDF, including mixed Arabic/English/numbers.
+`Amiri-Regular.ttf` as `assets/fonts/arabic.ttf` and uses the `pdf` package's
+built-in Arabic shaping (enabled by the `use_arabic` compile-time define). This
+produces correct right-to-left, joined Arabic in the PDF, including mixed
+Arabic/English/numbers.
 
-HarfBuzz is built as a native asset using the Android NDK for APK/AAB builds.
-Running `flutter test` on Windows additionally needs a Windows C compiler
-(`gcc`/`clang`), which is not installed on this machine.
+Build and run commands must include `--dart-define=use_arabic=true`:
+
+```powershell
+flutter build apk --release --dart-define=use_arabic=true
+flutter build appbundle --dart-define=use_arabic=true
+flutter run -d <device> --dart-define=use_arabic=true
+```
 
 ## Release signing
 
